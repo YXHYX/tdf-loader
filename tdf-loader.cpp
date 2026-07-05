@@ -7,7 +7,8 @@
 #include <string>
 #include <filesystem>
 #include <unordered_map>
-
+#include <xmemory>
+#include <windows.h>
 struct Font_Info {
     char magic_constant[4];
     char font_name[20];
@@ -19,8 +20,10 @@ struct Font_Info {
 };
 
 using namespace std;
-void load_TDF(std::string path)
+std::unique_ptr<std::unordered_map<char, std::vector<std::vector<std::pair<char, unsigned short>>>>> load_TDF(std::string path)
 {
+    std::filesystem::path filepath(path);
+
     if (!std::filesystem ::is_regular_file(filepath))
         throw "FONT::NOT_A_FILE_ERROR: " + filepath.string();
 
@@ -35,7 +38,9 @@ void load_TDF(std::string path)
     f.read(fbytes.data(), length);
     f.close();
 
-    std::unordered_map<char, std::vector<std::vector<std::pair<char, unsigned short>>>> glyphs;
+    std::unique_ptr<std::unordered_map<char, std::vector<std::vector<std::pair<char, unsigned short>>>>> glyphs;
+
+    glyphs = std::make_unique<std::unordered_map<char, std::vector<std::vector<std::pair<char, unsigned short>>>>>();
 
     // Look for the magic number start '\x55\xAA\x00\xFF'
     int start = 0;
@@ -50,7 +55,7 @@ void load_TDF(std::string path)
         start++;
     }
 
-    if (!found) return; // Or throw header missing error
+    if (!found) return nullptr; // Or throw header missing error
 
     // Load header metadata
     for (int i = 0; i < 4; i++)
@@ -110,11 +115,11 @@ void load_TDF(std::string path)
             if (f_info.font_type == 2) { // Color Font
                 if (!readByte) { // End of Entry
                     if (!row.empty())
-                        glyphs[33 + i].push_back(row);
+                        (*glyphs)[33 + i].push_back(row);
                     break;
                 }
                 else if (readByte == 0x0D) { // New Row
-                    glyphs[33 + i].push_back(row);
+                    (*glyphs)[33 + i].push_back(row);
                     row.clear();
                     k++;
                 }
@@ -126,11 +131,11 @@ void load_TDF(std::string path)
             else { // Outline or Block Font
                 if (!readByte) {
                     if (!row.empty())
-                        glyphs[33 + i].push_back(row);
+                        (*glyphs)[33 + i].push_back(row);
                     break;
                 }
                 else if (readByte == 0x0D) {
-                    glyphs[33 + i].push_back(row);
+                    (*glyphs)[33 + i].push_back(row);
                     row.clear();
                     k++;
                 }
@@ -142,12 +147,47 @@ void load_TDF(std::string path)
         }
     }
 
-
-
+    return glyphs;
 }
 
 
 int main()
 {
-    std::cout << "Hello World!\n";
+    std::cout << "input .tdf file: ";
+    std::string input;
+    std::getline(std::cin, input);
+
+
+    std::unique_ptr<std::unordered_map<char, std::vector<std::vector<std::pair<char, unsigned short>>>>> glyphs = std::move(load_TDF(input));
+    
+    if (glyphs == nullptr){
+        std::cout << "error loading glyphs\n";
+        return -1;
+    }
+    HANDLE hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
+
+    unsigned short defaultAttr = 0x000F;
+    //lists all characters with attributes in cmd
+    for (auto&& glyph : *glyphs) {
+
+        SetConsoleTextAttribute(hConsole, 0x000F);
+        std::cout << "Key \"" << glyph.first << "\" 's glyph:\n";
+
+        //set the console attribute of said glyph 
+        for (int i{}; i < glyph.second.size(); i++)
+        {
+            for (int j{}; j < glyph.second.at(i).size(); j++)
+            {
+                SetConsoleTextAttribute(hConsole, glyph.second.at(i).at(j).second);
+                std::cout << glyph.second.at(i).at(j).first;
+            }
+            std::cout << '\n';
+        }
+    }
+
+    SetConsoleTextAttribute(hConsole, 0x000F);
+    std::cout << "Available keys: ";
+    for (auto&& glyph : *glyphs) {
+        std::cout << " \"" << glyph.first << "\",";
+    }
 }
